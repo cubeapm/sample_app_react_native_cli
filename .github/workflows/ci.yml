@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: npm ci
+      - name: Build
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install pods
+        working-directory: ios
+        run: pod install
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodebuild -workspace CubeShop.xcworkspace -scheme CubeShop -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image and check that the backend responds
+        run: |
+          docker compose up -d --build --wait
+          for i in $(seq 1 30); do
+            curl -sf localhost:8000/health && break
+            sleep 1
+          done
+          curl -sf localhost:8000/products
+          curl -sf -X POST -H 'Content-Type: application/json' \
+            -d '{"items":[{"productId":1,"quantity":1}]}' localhost:8000/checkout
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/status/503)" = 503
+      - if: failure()
+        run: docker compose logs
