@@ -1,3 +1,4 @@
+import NewRelic from 'newrelic-react-native-agent';
 import {api} from './api';
 import {shop} from './shop';
 
@@ -55,13 +56,17 @@ export async function runScenario(id: ScenarioId): Promise<string> {
       console.info('info log from the logs scenario');
       console.warn('warning log from the logs scenario');
       console.error('error log from the logs scenario');
-      return 'Wrote 4 logs';
+      // The agent sends console output like the above as logs. To add
+      // attributes of your own, use its log API.
+      NewRelic.logAttributes({level: 'INFO', message: 'log with attributes', scenario: 'logs', attempt: 1});
+      return 'Wrote 5 logs';
     case 'handled-exception':
       try {
         JSON.parse('not a number');
         return 'No error';
       } catch (e) {
         console.warn(`could not parse quantity: ${e}`);
+        NewRelic.recordError(e as Error, false, {input: 'not a number'});
         return `Caught ${(e as Error).name}`;
       }
     case 'crash':

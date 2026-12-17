@@ -2,6 +2,9 @@ const {readFileSync} = require('fs');
 const {join} = require('path');
 const {scenarios} = require('../src/scenarios');
 
+// The agent is not needed to check the scenario list.
+jest.mock('newrelic-react-native-agent', () => ({}));
+
 test('scenario ids are unique', () => {
   const ids = scenarios.map(s => s.id);
   expect(new Set(ids).size).toBe(ids.length);

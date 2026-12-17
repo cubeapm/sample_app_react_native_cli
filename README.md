@@ -1,3 +1,63 @@
+# New Relic Instrumentation
+
+This branch contains code for New Relic instrumentation: the [New Relic React Native agent](https://docs.newrelic.com/docs/mobile-monitoring/new-relic-mobile-react-native/monitor-your-react-native-application/) in the app, and the [New Relic Node.js agent](https://docs.newrelic.com/docs/apm/agents/nodejs-agent/getting-started/introduction-new-relic-nodejs/) in the backend, both sending data to CubeAPM. The React Native agent wraps the New Relic Android and iOS agents, so the app reports both JavaScript and native data.
+
+CubeAPM works with New Relic agents as described in [using CubeAPM with New Relic agents](https://docs.cubeapm.com/instrumentation#using-cubeapm-with-new-relic-agents).
+
+## Configuration
+
+1. In CubeAPM, open **Mobile > Settings > Apps** and click **Add App** twice: once for the Android build and once for the iOS build, as New Relic recommends. For each, enter a name (the service name the app's data is stored under, e.g. `CubeShop Android` and `CubeShop iOS`) and an environment, and paste a new CubeAPM license key. Each app needs a license key of its own.
+2. Copy [.env.example](.env.example) to `.env` and set:
+   - `NEW_RELIC_ANDROID_APP_TOKEN` and `NEW_RELIC_IOS_APP_TOKEN`: the license keys from step 1.
+   - `NEW_RELIC_COLLECTOR_ADDRESS`: the domain name of your CubeAPM server, e.g. `cubeapm.example.com`. The agent sends data to `https://<address>:443`.
+3. In [docker-compose.yml](docker-compose.yml), set `NEW_RELIC_HOST` to the same domain name, then run `make backend` again.
+4. Install the new dependencies with `make deps`, and for iOS `make pods`.
+5. Run `make run-android` or `make run-ios`.
+
+[index.js](index.js) starts the agent with the token for the platform it runs on. `.env` is read when the JavaScript bundle is built (by [react-native-dotenv](https://github.com/goatandsheep/react-native-dotenv)), so after changing it, rebuild the app, or restart Metro with `npm start -- --reset-cache` when developing.
+
+For testing, **ngrok** can be used to obtain `NEW_RELIC_COLLECTOR_ADDRESS` with HTTPS support. Run `ngrok http 3130` to create a tunnel and use the domain name provided by ngrok for both `NEW_RELIC_COLLECTOR_ADDRESS` and `NEW_RELIC_HOST`.
+
+## What gets sent
+
+| Data               | How                                                                                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Network requests   | Automatic: the agent instruments `fetch`. Failed requests (`http-timeout`, `http-unreachable`) are sent too.                                                                                         |
+| Distributed traces | Automatic: the agent adds `traceparent` and `newrelic` headers to requests, so a checkout shows the app's request, the backend's `/checkout` and its call to `/payments/authorize` in one trace.        |
+| JavaScript errors  | `NewRelic.recordError()` in [shop.ts](src/shop.ts) (failed checkout) and [scenarios.ts](src/scenarios.ts), with attributes of their own. Uncaught errors are sent automatically.                     |
+| Crashes            | Automatic. The report is sent when the app is launched again.                                                                                                                                        |
+| Logs               | Automatic: the agent sends `console.*` output as logs. `NewRelic.logAttributes()` sends a log with attributes of its own (`logs` scenario).                                                          |
+| User id            | `NewRelic.setUserId()` on sign-in and sign-out. Changing the user starts a new session.                                                                                                              |
+| Custom events      | `NewRelic.recordCustomEvent('Purchase', ...)` after a successful checkout.                                                                                                                           |
+| Breadcrumbs        | `NewRelic.recordBreadcrumb('addToCart', ...)`.                                                                                                                                                       |
+| Sessions           | Automatic. A session ends when the app goes to the background.                                                                                                                                       |
+
+Release builds have no source maps to upload: the agent reports JavaScript stack traces as they are.
+
+## Things to know
+
+- The agent sends data once a minute, and when the app goes to the background. Send the app to the background (`make background-android` or `make background-ios`) and wait about a minute before closing it; closing it earlier loses the requests not sent yet.
+- The agent's methods take attributes as a `Map` for breadcrumbs and custom events, and as a plain object for `recordError()` and `logAttributes()`.
+- JavaScript numbers are sent as floating-point numbers on Android, so an attribute such as `status: 409` can show up as `409.0`.
+- The license keys are built into the app, as New Relic's application tokens are. Use license keys for this app only.
+
+## Troubleshooting
+
+If the app does not show up in CubeAPM, check the agent's logs:
+
+```shell
+# Android
+adb logcat -s newrelic
+# iOS simulator
+xcrun simctl spawn booted log stream --predicate 'eventMessage BEGINSWITH "NewRelic"'
+```
+
+For more detail, pass `logLevel: NewRelic.LogLevel.DEBUG` to `NewRelic.startAgent()` in [index.js](index.js).
+
+For the backend, uncomment `NEW_RELIC_LOG=stdout` in [docker-compose.yml](docker-compose.yml) and run `docker compose logs backend`.
+
+---
+
 # React Native CLI Instrumentation
 
 This is a sample app to demonstrate how to instrument a React Native app, created with the React Native CLI, with **New Relic**, sending the data to [CubeAPM](https://cubeapm.com). The same code runs on Android and iOS. It is a small shop, CubeShop, that talks to a bundled backend, plus a Scenarios screen that triggers each case mobile monitoring should show: slow and failed requests, handled errors, crashes, logs, and more.

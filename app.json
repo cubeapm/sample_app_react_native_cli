@@ -1,4 +1,5 @@
 {
   "name": "CubeShop",
-  "displayName": "CubeShop React Native CLI"
+  "displayName": "CubeShop React Native CLI",
+  "version": "1.0.0"
 }
